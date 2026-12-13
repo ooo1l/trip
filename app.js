@@ -91,7 +91,7 @@ $('#unlock').onclick=async()=>{
  const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(c.iv)},k,new Uint8Array(c.data));
  const saved=JSON.parse(new TextDecoder().decode(raw));
  book=validate(saved.book);key=k;salt=c.salt;config=saved.config;token='';day='';
- $('#pass').value='';$('#url').value=config?.url||'';$('#client').value=config?.client||'';
+ $('#pass').value='';$('#url').value=config?.url||'';
  select(0);dialog.close();$('#notice').textContent=config?'已解锁，点击同步重新授权。':'已解锁本机副本';
  }catch{$('#result').textContent='密码错误或没有可用副本'}
 };
@@ -122,10 +122,22 @@ function prepare(){
  if(window.google?.accounts||document.querySelector('#gis')||!navigator.onLine)return;
  const script=document.createElement('script');script.id='gis';script.src='https://accounts.google.com/gsi/client';script.onerror=()=>script.remove();document.head.append(script);
 }
-$('#client').onfocus=$('#url').onfocus=prepare;
+$('#url').onfocus=prepare;
+function openSheetLink(){
+ const match=/^#sheet=([A-Za-z0-9_-]{20,120})$/.exec(location.hash);
+ if(!match)return;
+ history.replaceState(null,'',location.pathname+location.search);
+ $('#url').value='https://docs.google.com/spreadsheets/d/'+match[1]+'/edit';
+ if(!dialog.open)dialog.showModal();
+ prepare();
+}
+if(!embedded && typeof location!=='undefined'){
+ openSheetLink();
+ window.addEventListener('hashchange',openSheetLink);
+}
 $('#login').onclick=()=>{
- const client=$('#client').value.trim(),url=$('#url').value.trim(),err=$('#error');
- if(!/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]+/.test(url)||!/^[-\w]+\.apps\.googleusercontent\.com$/.test(client)){err.textContent='请填写有效表格链接和客户端 ID';return}
+ const client='690372501838-pb6tp2f70fp9dqb1k10745hve5fdf1ro.apps.googleusercontent.com',url=$('#url').value.trim(),err=$('#error');
+ if(!/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]+/.test(url)||!/^[-\w]+\.apps\.googleusercontent\.com$/.test(client)){err.textContent='请填写有效的 Google 表格链接';return}
  if(!window.google?.accounts){prepare();err.textContent='正在加载 Google 登录，请联网后再点一次。';return}
  err.textContent='等待 Google 授权…';
  google.accounts.oauth2.initTokenClient({client_id:client,scope:'https://www.googleapis.com/auth/spreadsheets.readonly',include_granted_scopes:false,
