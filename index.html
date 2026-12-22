@@ -14,16 +14,16 @@
 <dialog><form method="dialog" class="line"><h2>数据与离线</h2><button>关闭</button></form>
 <p id="ready">正在检查离线支持…</p>
 <div id="online">
-<h3>连接 Google Sheets</h3><p>仅访问你指定的表格。Google 会请求所有表格的只读权限。令牌仅用于本次页面会话，前台每分钟更新。</p>
+<h3>连接 Google Sheets</h3><p>仅访问你指定的表格。Google 会请求所有表格的只读权限。令牌仅用于本次页面会话，前台每分钟校验权限并同步。</p>
 <label>表格链接<input id="url" type="url" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/…"></label>
 <p>已配置 Trip 登录，使用拥有该表格访问权限的 Google 账号授权。</p>
 <button id="login" class="primary">授权并读取</button>
 <p id="error" role="alert"></p>
 <h3>从本机导入</h3><label>选择 Trip 私人版 HTML，无需联网<input id="file" type="file" accept=".html"></label>
-<hr><h3>加密保存到此设备</h3><p>保存后可离线解锁。忘记密码需重新导入或连接表格。</p>
-<input id="pass" type="password" placeholder="至少 8 位密码" aria-label="离线密码">
-<button id="save">保存离线副本</button> <button id="unlock">解锁副本</button>
-<p id="result" role="status"></p><button id="clear">断开并清除本机数据</button></div>
+<hr><h3>隐私与离线</h3><p>仅缓存应用外壳。私人数据只保留在当前页面内存；切换账号、断开、授权过期或无法验证权限时立即锁定。旧版加密副本暂不支持解锁。</p>
+<button id="disconnect">断开并清除当前会话</button> <button id="revoke" disabled>撤销 Google 授权</button>
+<p id="legacy" role="status"></p><button id="clear">清除旧版加密副本</button></div>
 </dialog>
 <script id="data" type="application/json">null</script>
 <script src="app.js"></script></body></html>
+
