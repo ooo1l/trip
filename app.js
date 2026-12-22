@@ -7,8 +7,10 @@ const demo={title:'海边周末',tabs:[
 [['编号','日期','区间','车次'],['T01','6/1','市区 → 海岸','观光线']],
 [['类型','日期','名称/路线'],['住宿','6/1','海岸客栈']],
 [['项目','预算'],['交通','2,000 JPY']],[['类别','事项','状态'],['摄影','相机充电','待准备']]]};
-let book=embedded||demo, tab=0, day='', token='', expires=0, busy=false, key, salt, config;
-const storage='trip.v1.encrypted';
+let book=embedded||demo, tab=0, day='', token='', expires=0, config=null;
+let generation=0, request=null, expiryTimer=null, source=embedded?'embedded':'demo', revoking=false, resumeSelection=null;
+const legacyStorage='trip.v1.encrypted', scope='https://www.googleapis.com/auth/spreadsheets.readonly';
+const client='690372501838-pb6tp2f70fp9dqb1k10745hve5fdf1ro.apps.googleusercontent.com';
 function add(parent,tag,str,cls=''){
  const el=document.createElement(tag);el.className=cls;el.textContent=str;parent.append(el);return el
 }
@@ -20,10 +22,13 @@ function render(){
  const [head,...rows]=book.tabs[tab], days=$('#days'), cards=$('#cards'), q=$('#query').value.trim().toLowerCase();
  const dates=[...new Set(book.tabs[0].slice(1).map(r=>r[0]).filter(Boolean))];
  if(!dates.includes(day))day=dates[0];
- $('#source').textContent=book===demo?'示例行程 · 点击右上角连接表格':token?'GOOGLE SHEETS  /  只读':'私人副本  /  本机';
+ $('#source').textContent=source==='demo'?'示例行程 · 点击右上角连接表格':source==='sheets'?'GOOGLE SHEETS  /  只读':'私人副本  /  当前会话';
  $('#title').textContent=book.title;
  $('#info').textContent=dates.length+' 天 · '+(book.tabs[0].length-1)+' 项行程'+(book.time?' · '+new Date(book.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+' 更新':'');
- $('#sync').hidden=!config;
+ $('#sync').hidden=!token;
+ $('#sync').disabled=!!request;
+ if($('#revoke'))$('#revoke').disabled=revoking||!token;
+ if($('#login'))$('#login').disabled=revoking;
  [...$('nav').children].forEach((b,i)=>b.classList.toggle('active',i===tab));
  days.replaceChildren();cards.replaceChildren();
  if(!tab)dates.forEach((d,i)=>{
@@ -58,65 +63,100 @@ function validate(b){
  if(!b?.title||b.tabs?.length!==5||!b.tabs.every((t,i)=>Array.isArray(t)&&t.every(Array.isArray)&&t[0]?.[[2,2,2,0,1][i]]===['行程','区间','名称/路线','项目','事项'][i]))throw Error('请检查五个工作表及表头');
  return b;
 }
+// Every new authorization/import/lock retires all earlier async callbacks.
+function clearView(){
+ book=demo;source='demo';tab=0;day='';$('#query').value='';
+}
+function lock(message='',clearInput=true){
+ generation++;
+ const old=request;request=null;if(old)old.controller.abort();
+ clearTimeout(expiryTimer);expiryTimer=null;
+ token='';expires=0;config=null;resumeSelection=null;clearView();
+ if(clearInput){$('#url').value='';$('#file').value=''}
+ $('#notice').textContent=message;$('#error').textContent=message;
+ render();return generation;
+}
+function legacyStatus(){
+ try{
+  $('#legacy').textContent=localStorage.getItem(legacyStorage)?
+   '检测到旧版加密副本。为防止跨账号读取，本版本不再解锁或更新它；可自行清除。':
+   '没有旧版加密副本。';
+ }catch{$('#legacy').textContent='浏览器不允许访问本地存储。'}
+}
 $('#file').onchange=async e=>{
+ if(revoking)return;
+ const file=e.target.files?.[0];if(!file)return;
+ const g=lock('正在读取本机文件…');
  try{
- const html=await e.target.files[0].text();
- const data=validate(JSON.parse(html.split('<script id="data" type="application/json">')[1].split('</script>')[0]));
- if(busy)throw Error();
- token='';config=key=null;book=data;day='';select(0);dialog.close();$('#notice').textContent='已导入私人副本，可在数据与离线中加密保存。';
- }catch{$('#error').textContent='导入失败，请选择 Trip 私人版 HTML 并等待同步结束'}
+  const html=await file.text();
+  const data=validate(JSON.parse(html.split('<script id="data" type="application/json">')[1].split('</script>')[0]));
+  if(g!==generation)return;
+  book=data;source='import';select(0);if(dialog.open)dialog.close();
+  $('#error').textContent='';$('#notice').textContent='已导入，仅当前页面内存显示；不会保存本机副本。';
+ }catch{if(g===generation)lock('导入失败，请选择 Trip 私人版 HTML')}
 };
-const bytes=n=>crypto.getRandomValues(new Uint8Array(n));
-async function derive(pass,s){
- const raw=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
- return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt:new Uint8Array(s)},raw,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+$('#disconnect').onclick=()=>lock('已断开并清除当前会话。Google 账号授权未撤销。');
+$('#revoke').onclick=()=>{
+ if(!token||revoking||!confirm('撤销 Trip 的 Google 授权？这不会修改表格共享权限。'))return;
+ const auth=token;revoking=true;const g=lock('已清除当前会话，正在撤销 Google 授权…');
+ let settled=false;const timer=setTimeout(()=>finish('当前会话已清除，撤销超时；请在 Google 账号设置核实。'),15000);
+ const finish=message=>{
+  if(settled)return;settled=true;clearTimeout(timer);revoking=false;
+  if(g===generation){$('#notice').textContent=$('#error').textContent=message;render()}
+  else render();
+ };
+ try{
+  google.accounts.oauth2.revoke(auth,r=>finish(r?.successful===true?
+   '已撤销 Trip 的 Google 授权。':'当前会话已清除，撤销未确认；请在 Google 账号的第三方访问设置核实。'));
+ }catch{finish('当前会话已清除，撤销失败；请在 Google 账号设置核实。')}
+};
+$('#clear').onclick=()=>{
+ if(!confirm('永久删除此设备旧版加密副本？原 Google 表格和本机导入文件不会改变。'))return;
+ lock('已断开当前会话。');
+ try{localStorage.removeItem(legacyStorage);legacyStatus();$('#notice').textContent='已清除旧版加密副本。'}
+ catch{$('#error').textContent='当前会话已清除，但无法删除浏览器本地副本。'}
+};
+function active(g){return g===generation&&!!token&&Date.now()<expires}
+function expired(){
+ if(token&&Date.now()>=expires){lock('授权已过期，私人内容已清除，请重新连接。');return true}
+ return false;
 }
-async function persist(){
- const iv=bytes(12),payload=new TextEncoder().encode(JSON.stringify({book,config}));
- const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,payload);
- localStorage.setItem(storage,JSON.stringify({salt,iv:[...iv],data:[...new Uint8Array(cipher)]}));
-}
-$('#save').onclick=async()=>{
+async function sync(){
+ if(expired()||!token||request)return;
+ if(!navigator.onLine){lock('当前离线，已锁定 Google Sheets 私人内容；联网后重新授权。');return}
+ const g=generation, auth=token, settings=config;
+ const controller=new AbortController(), current={controller};request=current;
+ // Hide prior data while rechecking access to the current sheet.
+ if(source==='sheets')resumeSelection={tab,day,query:$('#query').value};
+ clearView();render();$('#notice').textContent='正在验证表格访问权限并同步…';
+ const timeout=setTimeout(()=>controller.abort(),20000);
  try{
- const pass=$('#pass').value;
- if(pass.length<8||book===demo||busy)throw Error();
- if(localStorage.getItem(storage)&&!confirm('覆盖原离线副本？'))return;
- salt=[...bytes(16)];key=await derive(pass,salt);await persist();$('#pass').value='';$('#result').textContent='已加密保存，下次打开可用密码解锁。';
- }catch{key=null;$('#result').textContent='请先加载私人行程，等待同步完成，使用至少 8 位密码并允许本地存储。'}
-};
-$('#unlock').onclick=async()=>{
- try{
- if(busy)return;
- const c=JSON.parse(localStorage.getItem(storage)),k=await derive($('#pass').value,c.salt);
- const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(c.iv)},k,new Uint8Array(c.data));
- const saved=JSON.parse(new TextDecoder().decode(raw));
- book=validate(saved.book);key=k;salt=c.salt;config=saved.config;token='';day='';
- $('#pass').value='';$('#url').value=config?.url||'';
- select(0);dialog.close();$('#notice').textContent=config?'已解锁，点击同步重新授权。':'已解锁本机副本';
- }catch{$('#result').textContent='密码错误或没有可用副本'}
-};
-$('#clear').onclick=()=>{if(confirm('清除本机保存的副本并退出？')){localStorage.removeItem(storage);location.reload()}};
-async function sync(auth=token,settings=config,until=expires){
- if(busy||!auth)return;
- if(Date.now()>=until){token='';render();$('#notice').textContent='授权已过期，请点击同步重新连接。';return}
- busy=true;$('#sync').disabled=true;
- try{
- const id=settings.url.match(/\/d\/([\w-]+)/)[1];
- const params=new URLSearchParams({fields:'properties(title),sheets(properties(title),data(rowData(values(formattedValue,hyperlink))))'});
- const names=['每日行程','交通攻略','机票与住宿','旅行账本','旅行准备'].map((n,i)=>'0'+(i+1)+' '+n);
- names.forEach((n,i)=>params.append('ranges',"'"+n+"'!A1:"+ "GIHGD"[i]));
- const res=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+id+'?'+params,{headers:{Authorization:'Bearer '+auth},cache:'no-store',signal:AbortSignal.timeout(20000)});
- if(res.status===401){token='';throw Error('授权过期，请重新连接')}
- if(!res.ok)throw Error('读取失败 '+res.status+'，请检查账号权限、Sheets API 和工作表名称');
- const data=await res.json();
- const tabs=names.map(n=>data.sheets.find(s=>s.properties.title===n).data[0].rowData.map(r=>(r.values||[]).map((v,i)=>i>=3&&v.hyperlink?.startsWith('https://')?(['导航','官方链接'].includes(v.formattedValue)?'':(v.formattedValue||'')+' ')+v.hyperlink:v.formattedValue||'')).filter(r=>r.some(Boolean)));
- const next=validate({tabs,title:data.properties.title,time:Date.now()});
- if(config?.url!==settings.url){key=null;day=''}
- book=next;config=settings;expires=until;token=auth;
- $('#notice').textContent=$('#error').textContent='';dialog.close();render();
- if(key)try{await persist()}catch{key=null;$('#notice').textContent='同步成功，离线副本更新失败'}
- }catch(e){$('#notice').textContent=$('#error').textContent=e.message+'。保留上次内容。';render()}
- finally{busy=false;$('#sync').disabled=false}
+  const params=new URLSearchParams({fields:'properties(title),sheets(properties(title),data(rowData(values(formattedValue,hyperlink))))'});
+  const names=['每日行程','交通攻略','机票与住宿','旅行账本','旅行准备'].map((n,i)=>'0'+(i+1)+' '+n);
+  names.forEach((n,i)=>params.append('ranges',"'"+n+"'!A1:"+ "GIHGD"[i]));
+  const res=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+settings.id+'?'+params,{headers:{Authorization:'Bearer '+auth},cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal});
+  if(g!==generation)return;
+  if(controller.signal.aborted){lock('同步超时，私人内容已锁定。');return}
+  if(!active(g)){expired();return}
+  if(!res.ok){lock(res.status===401?'授权已过期，私人内容已清除，请重新连接。':res.status===403?'无表格访问权限，私人内容已清除。':'暂时无法读取表格（'+res.status+'），私人内容已锁定。');return}
+  const data=await res.json();
+  if(g!==generation)return;
+  if(controller.signal.aborted){lock('同步超时，私人内容已锁定。');return}
+  if(!active(g)){expired();return}
+  const tabs=names.map(n=>data.sheets.find(s=>s.properties.title===n).data[0].rowData.map(r=>(r.values||[]).map((v,i)=>i>=3&&v.hyperlink?.startsWith('https://')?(['导航','官方链接'].includes(v.formattedValue)?'':(v.formattedValue||'')+' ')+v.hyperlink:v.formattedValue||'')).filter(r=>r.some(Boolean)));
+  const next=validate({tabs,title:data.properties.title,time:Date.now()});
+  if(!active(g)){expired();return}
+  if(document.hidden)return;
+  book=next;source='sheets';
+  if(resumeSelection){({tab,day}=resumeSelection);$('#query').value=resumeSelection.query;resumeSelection=null}
+  $('#notice').textContent=$('#error').textContent='';
+  if(dialog.open)dialog.close();render();
+ }catch{
+  if(g===generation)lock('无法确认表格访问权限（网络、超时或表结构异常），私人内容已锁定。请重新连接。');
+ }finally{
+  clearTimeout(timeout);
+  if(request===current){request=null;render()}
+ }
 }
 function prepare(){
  if(window.google?.accounts||document.querySelector('#gis')||!navigator.onLine)return;
@@ -127,32 +167,61 @@ function openSheetLink(){
  const match=/^#sheet=([A-Za-z0-9_-]{20,120})$/.exec(location.hash);
  if(!match)return;
  history.replaceState(null,'',location.pathname+location.search);
+ lock('请授权读取指定表格。');
  $('#url').value='https://docs.google.com/spreadsheets/d/'+match[1]+'/edit';
  if(!dialog.open)dialog.showModal();
  prepare();
 }
-if(!embedded && typeof location!=='undefined'){
+if(!embedded){
  openSheetLink();
  window.addEventListener('hashchange',openSheetLink);
 }
 $('#login').onclick=()=>{
- const client='690372501838-pb6tp2f70fp9dqb1k10745hve5fdf1ro.apps.googleusercontent.com',url=$('#url').value.trim(),err=$('#error');
- if(!/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]+/.test(url)||!/^[-\w]+\.apps\.googleusercontent\.com$/.test(client)){err.textContent='请填写有效的 Google 表格链接';return}
+ if(revoking)return;
+ const url=$('#url').value.trim(),err=$('#error');
+ const g=lock('已锁定旧会话，请完成新的 Google 授权。',false);$('#file').value='';
+ const match=/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]+)(?:[/?#]|$)/.exec(url);
+ if(!match){err.textContent='请填写有效的 Google 表格链接';return}
+ if(!navigator.onLine){err.textContent='请联网后重新授权';return}
  if(!window.google?.accounts){prepare();err.textContent='正在加载 Google 登录，请联网后再点一次。';return}
- err.textContent='等待 Google 授权…';
- google.accounts.oauth2.initTokenClient({client_id:client,scope:'https://www.googleapis.com/auth/spreadsheets.readonly',include_granted_scopes:false,
- callback:r=>{if(r.access_token)sync(r.access_token,{client,url},Date.now()+1000*r.expires_in-30000);else err.textContent='未授权'},
- error_callback:()=>err.textContent='请允许登录弹窗并完成授权'}).requestAccessToken();
+ let received=false;
+ try{
+  google.accounts.oauth2.initTokenClient({client_id:client,scope,include_granted_scopes:false,
+   callback:r=>{
+    if(g!==generation||received)return;received=true;
+    const life=Number(r?.expires_in)*1000-30000;
+    if(!r?.access_token||r.error||!Number.isFinite(life)||life<=0||
+     !String(r.scope||'').split(/\s+/).includes(scope)){
+     lock('未取得有效的只读授权，私人内容保持锁定。');return
+    }
+    token=r.access_token;config={id:match[1]};expires=Date.now()+life;
+    expiryTimer=setTimeout(()=>{if(g===generation)expired()},life);
+    $('#url').value='';sync();
+   },
+   error_callback:()=>{if(g===generation&&!received){received=true;lock('Google 登录未完成，私人内容保持锁定。')}}
+  }).requestAccessToken({prompt:'select_account consent'});
+ }catch{if(g===generation)lock('无法启动 Google 授权，私人内容保持锁定。')}
 };
-$('#sync').onclick=()=>{if(token)sync();else{prepare();dialog.showModal()}};
-function refresh(){if(token&&!document.hidden&&navigator.onLine)sync()}
-setInterval(refresh,60000);document.addEventListener('visibilitychange',refresh);window.addEventListener('online',refresh);
-window.addEventListener('offline',()=>$('#notice').textContent='当前离线 · 显示上次读取的内容');
+$('#sync').onclick=()=>sync();
+function refresh(){
+ if(expired()||!token||document.hidden)return;
+ sync();
+}
+setInterval(refresh,60000);
+document.addEventListener('visibilitychange',()=>{
+ if(expired()||!token)return;
+ if(document.hidden){if(source==='sheets')resumeSelection={tab,day,query:$('#query').value};clearView();render()}
+ else {if(request){const old=request;request=null;old.controller.abort();generation++;const g=generation;clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(g===generation)expired()},Math.max(0,expires-Date.now()));}refresh()}
+});
+window.addEventListener('online',refresh);
+window.addEventListener('offline',()=>{if(token||request)lock('当前离线，已锁定 Google Sheets 私人内容；联网后重新授权。')});
+window.addEventListener('pagehide',()=>{if(!embedded)lock()});
+window.addEventListener('pageshow',e=>{if(e.persisted&&!embedded)lock('页面已恢复，请重新授权。')});
 if(embedded){
  $('#online').remove();$('#settings').textContent='关于副本';$('#ready').textContent='私人静态快照，包含行程和预订信息。请勿上传至公开仓库。可在 Trip 网站导入本文件。';
 }else{
- try{if(localStorage.getItem(storage)){$('#notice').textContent='有加密行程待解锁';dialog.showModal()}}catch{}
- if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>$('#ready').textContent='应用已可离线打开。私人数据需单独加密保存。').catch(()=>$('#ready').textContent='离线安装失败，请联网刷新');
+ legacyStatus();
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>$('#ready').textContent='应用外壳可离线打开；私人 Google Sheets 数据需要联网授权，不保存持久副本。').catch(()=>$('#ready').textContent='离线安装失败，请联网刷新');
  else $('#ready').textContent='当前环境不支持离线安装';
 }
 render();
