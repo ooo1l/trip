@@ -17,6 +17,9 @@ P0 隐私模式：PWA 仅缓存应用外壳，私人数据不持久化。由于�
 本地隐私回归：`node privacy-test.cjs`（合成数据、模拟 OAuth/Sheets、无需真实 Google 账号）。
 
 
-## 跨天自动续期（尚未部署）
+## 跨天自动续期（后端候选已开发，尚未部署）
 
 GitHub Pages 仅静态托管；GIS token 模式不发放 refresh token。真正的多日会话需独立 HTTPS 后端使用 OAuth authorization-code + PKCE、offline access、服务端加密保存 refresh token、HttpOnly/Secure/SameSite 会话 cookie、账号白名单、指定表格只读代理、no-store 和撤销/过期处理；不要把客户端密钥、refresh token 或私人表格 ID 提交到公开仓库。Google OAuth 外部应用处于 Testing 状态时，Sheets scope 的 refresh token 通常 7 天到期；须实测并明确到期要求。当前未配置后端或改变 Google 权限。
+
+
+后端候选源码、免费 Render 部署配置步骤、安全约束与模拟测试详见 [backend/README.md](backend/README.md)。GitHub Pages 保持现状；Render 连接、持久数据库、Google 回调与实际授权尚未配置，不需要改变原 Sheets ACL。
