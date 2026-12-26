@@ -5,7 +5,7 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="192.png">
 <link rel="stylesheet" href="style.css"></head><body>
 <header><div class="wrap"><div class="line"><strong>✦ Trip</strong><button id="settings">数据与离线</button></div>
-<small id="source"></small><h1 id="title"></h1><div class="line"><span id="info"></span><button id="sync" hidden>↻ 同步</button></div>
+<small id="source"></small><h1 id="title"></h1><div class="line"><span id="info"></span><button id="sync" hidden>↻ 同步</button><button id="reconnect" hidden>重新连接</button></div>
 </div></header>
 <main class="wrap"><div id="notice" role="status"></div><div id="days"></div>
 <div class="line"><h2 id="section"></h2><input type="search" id="query" placeholder="搜索本栏" aria-label="搜索本栏"></div>
@@ -16,8 +16,8 @@
 <div id="online">
 <h3>连接 Google Sheets</h3><p>仅访问你指定的表格。Google 会请求所有表格的只读权限。令牌仅用于本次页面会话，前台每分钟校验权限并同步。</p>
 <label>表格链接<input id="url" type="url" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/…"></label>
-<p>已配置 Trip 登录，使用拥有该表格访问权限的 Google 账号授权。</p>
-<button id="login" class="primary">授权并读取</button>
+<label><input id="remember" type="checkbox"> 在此设备记住表格链接 14 天（不保存令牌或行程）</label><p id="prefstatus" role="status"></p><p>再次连接通常无需重新同意，Google 可能仍要求选择账号或登录。授权过期后须点击重新连接。</p>
+<button id="login" class="primary">连接并读取</button> <button id="switch">切换 Google 账号</button>
 <p id="error" role="alert"></p>
 <h3>从本机导入</h3><label>选择 Trip 私人版 HTML，无需联网<input id="file" type="file" accept=".html"></label>
 <hr><h3>隐私与离线</h3><p>仅缓存应用外壳。私人数据只保留在当前页面内存；切换账号、断开、授权过期或无法验证权限时立即锁定。旧版加密副本暂不支持解锁。</p>
@@ -25,5 +25,6 @@
 <p id="legacy" role="status"></p><button id="clear">清除旧版加密副本</button></div>
 </dialog>
 <script id="data" type="application/json">null</script>
-<script src="app.js"></script></body></html>
+<script src="app.js?v=004"></script></body></html>
+
 
