@@ -1,0 +1,1 @@
+{"name":"trip-private-renewal","version":"0.1.0","private":true,"type":"module","engines":{"node":">=22 <25"},"scripts":{"start":"node server.mjs","test":"node --test server.test.mjs"},"dependencies":{"pg":"8.16.3"}}
