@@ -1,0 +1,23 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#103d43"><meta name="referrer" content="no-referrer">
+<title>Trip · 随行手册</title>
+<link rel="apple-touch-icon" href="192.png">
+<link rel="stylesheet" href="style.css"></head><body>
+<header><div class="wrap"><div class="line"><strong>✦ Trip</strong><button id="settings">账户与同步</button></div>
+<small id="source"></small><h1 id="title"></h1><div class="line"><span id="info"></span><button id="sync" hidden>↻ 同步</button></div>
+</div></header>
+<main class="wrap"><div id="notice" role="status"></div><div id="days"></div>
+<div class="line"><h2 id="section"></h2><input type="search" id="query" placeholder="搜索本栏" aria-label="搜索本栏"></div>
+<section id="cards"></section></main>
+<nav aria-label="分类"></nav>
+<dialog><form method="dialog" class="line"><h2>账户与同步</h2><button>关闭</button></form>
+<p>私密续期版 · 仅指定表格只读。已授权设备会在有效会话期内自动续期，最长 6 天；Google 可以提前撤销。此版本的行程需要联网，浏览器不会保存 Google 令牌或离线行程。</p>
+<form method="post" action="/oauth/start" id="authform"><button id="login" class="primary">授权 / 切换 Google 账号</button></form>
+<p id="error" role="alert"></p>
+<button id="logout">退出并清除会话</button> <button id="revoke" disabled>退出并撤销 Google 授权</button>
+<p>仅允许预先配置的本人 Google 账号；身份验证使用电子邮件，表格仍为原有只读权限。</p>
+</dialog>
+<script src="/backend-client.js"></script></body></html>
+
+
